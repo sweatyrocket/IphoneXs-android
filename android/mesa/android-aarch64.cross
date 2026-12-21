@@ -1,0 +1,21 @@
+# Meson cross file: Android 15 (API 35) arm64 with the NDK mounted at /ndk.
+[binaries]
+c = '/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang'
+cpp = '/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android35-clang++'
+ar = '/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
+strip = '/ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip'
+pkg-config = '/bin/false'
+
+[built-in options]
+c_args = ['-Wno-error=unknown-warning-option']
+cpp_args = ['-Wno-error=unknown-warning-option']
+cpp_link_args = ['-static-libstdc++']
+
+[properties]
+needs_exe_wrapper = true
+
+[host_machine]
+system = 'android'
+cpu_family = 'aarch64'
+cpu = 'armv8'
+endian = 'little'

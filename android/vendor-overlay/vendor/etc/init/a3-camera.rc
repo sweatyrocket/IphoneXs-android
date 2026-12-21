@@ -1,0 +1,10 @@
+# The iPhone XS cameras.  a3camera/ (goldfish's AIDL camera provider
+# with a V4L2 camera on Orchard's t8010_isp), installed at the emulator HAL's
+# path so it keeps that file's label (hal_camera_default_exec).
+service vendor.camera-provider-a3 /vendor/bin/hw/android.hardware.camera.provider.ranchu
+    class hal
+    user system
+    group system camera
+    capabilities SYS_NICE
+    rlimit rtprio 10 10
+    task_profiles CameraServiceCapacity CameraServicePerformance

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The rear camera (a3-camera-provider).  Autofocus is the ISP
+     firmware's continuous AF (R11.4, proven: sharp 12 MP photo).  No flash
+     control on the A12 ISP; the front camera is not available. -->
+<permissions>
+    <feature name="android.hardware.camera" />
+    <feature name="android.hardware.camera.any" />
+    <feature name="android.hardware.camera.autofocus" />
+</permissions>

@@ -1,0 +1,70 @@
+# Board init for the iPhone XS (d321) and its VM rehearsal,
+# imported by the stock init.rc as /vendor/etc/init/hw/init.${ro.hardware}.rc.
+
+import /vendor/etc/init/hw/init.d321.usb.rc
+
+on early-init
+    # Shared memory via memfd: the phone kernel (upstream 7.3) has no
+    # /dev/ashmem.
+    setprop sys.use_memfd true
+    # A tethered RAM-boot device must never reboot itself on crash loops.
+    setprop persist.sys.disable_rescue true
+
+on post-fs-data
+    # The stock init.rc sets sys.use_memfd false in its own post-fs-data
+    # action; this vendor action runs after it and before zygote starts.
+    # Without it system_server crash-loops (SharedMemory_create: ENOENT, no
+    # /dev/ashmem).
+    setprop sys.use_memfd true
+
+on init
+    # The touchscreen probes before /vendor is mounted and finds no firmware
+    # (apple/d321-touch-*.bin, kernel firmware_class.path=/vendor/firmware);
+    # probe it again now that /vendor is there.
+    write /sys/bus/spi/drivers/apple-hidspi-ts/bind spi0.0
+
+    # Display (simpledrm on the phone, vkms in the VM) and Vulkan/EGL.
+    chown system graphics /dev/dri/card0
+    chmod 0660 /dev/dri/card0
+    # Panel brightness and screen off, written by the composer (system user).
+    chown system graphics /sys/class/backlight/230400000.backlight/brightness
+    chown system graphics /sys/class/backlight/230400000.backlight/bl_power
+    chmod 0664 /sys/class/backlight/230400000.backlight/brightness
+    chmod 0664 /sys/class/backlight/230400000.backlight/bl_power
+
+on post-fs-data
+    # Wi-Fi: the BCM4377 (brcmfmac, wlan0) with the stock vendor
+    # wpa_supplicant; no vendor Wi-Fi HAL, so the framework uses wlan0 as is.
+    mkdir /data/vendor/wifi 0771 wifi wifi
+    mkdir /data/vendor/wifi/wpa 0770 wifi wifi
+    mkdir /data/vendor/wifi/wpa/sockets 0770 wifi wifi
+
+# AOSP's invocation: the framework adds wlan0 over AIDL.  It runs as wifi with
+# NET_ADMIN/NET_RAW.  Started as root with -iwlan0 (the emulator's way) it
+# exited with "wlan0: Failed to initialize driver interface" while running as
+# uid wifi; the same binary as uid wifi without those
+# capabilities gets EPERM for every nl80211 command, as root it works.
+service wpa_supplicant /vendor/bin/hw/wpa_supplicant -O/data/vendor/wifi/wpa/sockets -g@android:wpa_wlan0
+    interface aidl android.hardware.wifi.supplicant.ISupplicant/default
+    socket wpa_wlan0 dgram 660 wifi wifi
+    user wifi
+    group wifi system inet keystore
+    capabilities NET_ADMIN NET_RAW
+    oneshot
+    disabled
+
+on boot
+    # wpa_supplicant (uid wifi) reads the rfkill state.
+    chown root wifi /dev/rfkill
+    chmod 0660 /dev/rfkill
+
+on fs
+    mount_all /vendor/etc/fstab.d321 --early
+
+on late-fs
+    mount_all /vendor/etc/fstab.d321 --late
+
+on property:sys.boot_completed=1
+    # zram swap (fstab.d321), after boot so it does not slow the first start.
+    swapon_all /vendor/etc/fstab.d321
+

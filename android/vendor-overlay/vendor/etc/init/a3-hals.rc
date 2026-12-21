@@ -1,0 +1,37 @@
+# The A3 HALs proven in the RAM boots, started by stock init.
+
+service vendor.graphics.allocator /vendor/bin/hw/android.hardware.graphics.allocator-service
+    class hal animation
+    user system
+    group graphics drmrpc
+    capabilities SYS_NICE
+    onrestart restart surfaceflinger
+
+service vendor.hwcomposer-3 /vendor/bin/hw/android.hardware.graphics.composer3-service.example /dev/dri/card0
+    class hal animation
+    user system
+    group graphics drmrpc readproc
+    capabilities SYS_NICE
+    onrestart restart surfaceflinger
+    task_profiles ServiceCapacityLow
+
+# AOSP AIDL example audio HAL (Cuttlefish); its libraries are kept apart from
+# the emulator vendor's in /vendor/lib64/a3audio.
+service vendor.audio-hal-aidl /vendor/bin/hw/android.hardware.audio.service-aidl.example
+    class hal
+    user audioserver
+    group audio camera drmrpc inet media mediadrm net_bt net_bt_admin net_bw_acct wakelock context_hub
+    capabilities BLOCK_SUSPEND SYS_NICE
+    setenv LD_LIBRARY_PATH /vendor/lib64/a3audio
+    rlimit rtprio 10 10
+    ioprio rt 4
+    task_profiles ProcessCapacityHigh HighPerformance
+    onrestart restart audioserver
+
+service vendor.audio-effect-hal-aidl /vendor/bin/hw/android.hardware.audio.effect.service-aidl.example
+    class hal
+    user audioserver
+    group audio media
+    setenv LD_LIBRARY_PATH /vendor/lib64/a3audio
+    capabilities BLOCK_SUSPEND
+    onrestart restart audioserver

@@ -1,0 +1,14 @@
+# Never commit firmware, images, device identifiers or secrets.
+.env
+*.im4p
+*.img4
+*.img
+*.der
+*.bin
+*.ipsw
+*.uf2
+build/
+out/
+gen/
+logs/
+__pycache__/

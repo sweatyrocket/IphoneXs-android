@@ -1,0 +1,173 @@
+diff --git a/src/util/u_gralloc/meson.build b/src/util/u_gralloc/meson.build
+index 991e02f..46d15b1 100644
+--- a/src/util/u_gralloc/meson.build
++++ b/src/util/u_gralloc/meson.build
+@@ -15,6 +15,7 @@ files_u_gralloc = files(
+   'u_gralloc_cros_api.c',
+   'u_gralloc_libdrm.c',
+   'u_gralloc_qcom.c',
++  'u_gralloc_a3.c',
+ )
+ 
+ if dep_android_ui.found()
+diff --git a/src/util/u_gralloc/u_gralloc.c b/src/util/u_gralloc/u_gralloc.c
+index 960986f..87fae1a 100644
+--- a/src/util/u_gralloc/u_gralloc.c
++++ b/src/util/u_gralloc/u_gralloc.c
+@@ -23,6 +23,8 @@ static const struct u_grallocs {
+    enum u_gralloc_type type;
+    struct u_gralloc *(*create)();
+ } u_grallocs[] = {
++   /* The A3 (iPhone XS) gralloc: its handles describe themselves. */
++   {.type = U_GRALLOC_TYPE_A3, .create = u_gralloc_a3_create},
+    /* Prefer the CrOS API as it is significantly faster than IMapper4 */
+    {.type = U_GRALLOC_TYPE_CROS, .create = u_gralloc_cros_api_create},
+ #ifdef USE_IMAPPER4_METADATA_API
+diff --git a/src/util/u_gralloc/u_gralloc.h b/src/util/u_gralloc/u_gralloc.h
+index 2b93db1..8ea996b 100644
+--- a/src/util/u_gralloc/u_gralloc.h
++++ b/src/util/u_gralloc/u_gralloc.h
+@@ -58,6 +58,7 @@ enum u_gralloc_type {
+    U_GRALLOC_TYPE_LIBDRM,
+    U_GRALLOC_TYPE_QCOM,
+    U_GRALLOC_TYPE_FALLBACK,
++   U_GRALLOC_TYPE_A3,
+    U_GRALLOC_TYPE_COUNT,
+ };
+ 
+diff --git a/src/util/u_gralloc/u_gralloc_a3.c b/src/util/u_gralloc/u_gralloc_a3.c
+new file mode 100644
+index 0000000..3162a2d
+--- /dev/null
++++ b/src/util/u_gralloc/u_gralloc_a3.c
+@@ -0,0 +1,105 @@
++/*
++ * u_gralloc backend for the A3 (iPhone XS Android port) gralloc: buffers are
++ * one dma-buf each, described by fixed ints in the native handle
++ * (android-orchard a3display/gralloc/a3_buffer.h, A3HandleInts).  Linear
++ * layout only.
++ *
++ * SPDX-License-Identifier: MIT
++ */
++
++#include <errno.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "drm-uapi/drm_fourcc.h"
++#include "util/log.h"
++#include "u_gralloc_internal.h"
++
++#define A3_GRALLOC_MAGIC 0x42473341u /* 'A3GB' */
++#define A3_MAX_PLANES 3
++
++struct a3_plane {
++   uint32_t offset, stride, width, height, sample_bits, hsub, vsub, size;
++};
++
++struct a3_handle_ints {
++   uint32_t magic, version;
++   uint32_t width, height, layer_count;
++   int32_t format, format_requested;
++   uint32_t usage_lo, usage_hi;
++   uint32_t stride_px;
++   uint32_t size_lo, size_hi;
++   uint32_t id_lo, id_hi;
++   uint32_t data_offset, reserved_size;
++   uint32_t plane_count;
++   struct a3_plane planes[A3_MAX_PLANES];
++};
++
++/* android.hardware.graphics.common.PixelFormat -> DRM fourcc */
++static uint32_t
++a3_fourcc(int32_t format)
++{
++   switch (format) {
++   case 1: return DRM_FORMAT_ABGR8888;          /* RGBA_8888 */
++   case 2: return DRM_FORMAT_XBGR8888;          /* RGBX_8888 */
++   case 3: return DRM_FORMAT_BGR888;            /* RGB_888 */
++   case 4: return DRM_FORMAT_RGB565;            /* RGB_565 */
++   case 5: return DRM_FORMAT_ARGB8888;          /* BGRA_8888 */
++   case 0x16: return DRM_FORMAT_ABGR16161616F;  /* RGBA_FP16 */
++   case 0x2b: return DRM_FORMAT_ABGR2101010;    /* RGBA_1010102 */
++   case 0x38: return DRM_FORMAT_R8;             /* R_8 */
++   default: return 0;
++   }
++}
++
++static int
++a3_get_buffer_basic_info(struct u_gralloc *gralloc,
++                         struct u_gralloc_buffer_handle *hnd,
++                         struct u_gralloc_buffer_basic_info *out)
++{
++   const native_handle_t *h = hnd->handle;
++   struct a3_handle_ints info;
++
++   if (!h || h->numFds != 1 ||
++       h->numInts * sizeof(int) < sizeof(info))
++      return -EINVAL;
++   memcpy(&info, &h->data[h->numFds], sizeof(info));
++   if (info.magic != A3_GRALLOC_MAGIC || info.plane_count != 1)
++      return -EINVAL;
++
++   uint32_t fourcc = a3_fourcc(info.format);
++   if (!fourcc) {
++      mesa_logw("a3 gralloc: unsupported format 0x%x", info.format);
++      return -EINVAL;
++   }
++
++   memset(out, 0, sizeof(*out));
++   out->drm_fourcc = fourcc;
++   out->modifier = DRM_FORMAT_MOD_LINEAR;
++   out->num_planes = 1;
++   out->fds[0] = h->data[0];
++   out->offsets[0] = info.data_offset + info.planes[0].offset;
++   out->strides[0] = info.planes[0].stride;
++   out->alloc_size = (uint64_t)info.size_hi << 32 | info.size_lo;
++   out->layer_count = info.layer_count;
++   return 0;
++}
++
++static int
++a3_destroy(struct u_gralloc *gralloc)
++{
++   free(gralloc);
++   return 0;
++}
++
++struct u_gralloc *
++u_gralloc_a3_create(void)
++{
++   struct u_gralloc *gr = calloc(1, sizeof(*gr));
++   if (!gr)
++      return NULL;
++   gr->ops.get_buffer_basic_info = a3_get_buffer_basic_info;
++   gr->ops.destroy = a3_destroy;
++   return gr;
++}
+diff --git a/src/util/u_gralloc/u_gralloc_internal.h b/src/util/u_gralloc/u_gralloc_internal.h
+index 8097560..33cb1c4 100644
+--- a/src/util/u_gralloc/u_gralloc_internal.h
++++ b/src/util/u_gralloc/u_gralloc_internal.h
+@@ -38,6 +38,7 @@ extern struct u_gralloc *u_gralloc_imapper_api_create(void);
+ extern struct u_gralloc *u_gralloc_qcom_create(void);
+ extern struct u_gralloc *u_gralloc_libdrm_create(void);
+ extern struct u_gralloc *u_gralloc_fallback_create(void);
++extern struct u_gralloc *u_gralloc_a3_create(void);
+ 
+ /* Helpers for legacy grallocs */
+ struct android_ycbcr;
+diff --git a/src/util/u_thread.c b/src/util/u_thread.c
+index 921e88e..8ca69ef 100644
+--- a/src/util/u_thread.c
++++ b/src/util/u_thread.c
+@@ -86,7 +86,7 @@ int u_thread_create(thrd_t *thrd, int (*routine)(void *), void *param)
+     */
+    sigdelset(&new_set, SIGSEGV);
+    pthread_sigmask(SIG_BLOCK, &new_set, &saved_set);
+-#if DETECT_OS_LINUX && !defined(__GLIBC__)
++#if DETECT_OS_LINUX && !defined(__GLIBC__) && !DETECT_OS_ANDROID
+    /* musl gives threads 128 KiB of stack, which the compilers overflow on
+     * large shaders. Use glibc's 8 MiB.
+     */

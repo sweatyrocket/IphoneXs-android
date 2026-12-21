@@ -1,0 +1,14 @@
+# Stock Android 15 system/system_ext/product + A3 vendor on
+# GPT partitions of one disk (the phone's NVMe namespace 1, or the VM's
+# virtio disk), found by name through androidboot.boot_devices.
+#<src>                          <mnt_point>  <type> <mnt_flags and options>                  <fs_mgr_flags>
+/dev/block/by-name/system       /system      ext4   ro,barrier=1                             wait,first_stage_mount
+/dev/block/by-name/system_ext   /system_ext  ext4   ro,barrier=1                             wait,first_stage_mount
+/dev/block/by-name/product      /product     ext4   ro,barrier=1                             wait,first_stage_mount
+/dev/block/by-name/vendor       /vendor      ext4   ro,barrier=1                             wait,first_stage_mount
+/dev/block/by-name/metadata     /metadata    ext4   noatime,nosuid,nodev                     wait,formattable,first_stage_mount
+/dev/block/by-name/userdata     /data        ext4   noatime,nosuid,nodev,errors=panic        wait,formattable,latemount
+# Compressed swap in RAM, half of the 3.7 GB; enabled by init.d321.rc.
+# max_comp_streams=-1: this kernel has no zram max_comp_streams knob (fs_mgr
+# fails swapon_all if it tries to write it).
+/dev/block/zram0                none         swap   defaults                                 zramsize=50%,max_comp_streams=-1

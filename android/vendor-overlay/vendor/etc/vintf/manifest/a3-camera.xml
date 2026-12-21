@@ -1,0 +1,11 @@
+<manifest version="1.0" type="device">
+    <!-- The iPhone XS cameras (a3-camera-provider, V4L2 on the ISP) -->
+    <hal format="aidl">
+        <name>android.hardware.camera.provider</name>
+        <version>1</version>
+        <interface>
+            <name>ICameraProvider</name>
+            <instance>internal/1</instance>
+        </interface>
+    </hal>
+</manifest>

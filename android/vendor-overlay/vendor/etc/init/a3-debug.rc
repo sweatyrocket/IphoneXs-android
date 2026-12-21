@@ -1,0 +1,25 @@
+# Bring-up aid, active only on debug boots (bootargs androidboot.a3debug=1,
+# build-r4-boot.sh --debug): a root shell on the debug kernel's USB serial
+# gadget (/dev/ttyGS0), started at early-init so it runs even when the boot
+# stalls later, and a logcat copy in /data/a3dbg.  Release boots run neither.
+service a3dbgsh /system/bin/sh
+    console ttyGS0
+    user root
+    group root shell log readproc
+    seclabel u:r:su:s0
+    disabled
+
+# Every logcat buffer kept in /data/a3dbg (4 x 8 MiB, rotated) for reading from
+# the shell; through the USB console it throttled the whole boot.
+service a3dbglog /system/bin/logcat -b all -v threadtime -f /data/a3dbg/logcat.txt -r 8192 -n 4
+    user root
+    group root log
+    seclabel u:r:su:s0
+    disabled
+
+on early-init && property:ro.boot.a3debug=1
+    start a3dbgsh
+
+on post-fs-data && property:ro.boot.a3debug=1
+    mkdir /data/a3dbg 0700 root root
+    start a3dbglog
